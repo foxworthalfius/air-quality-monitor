@@ -1,0 +1,16 @@
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# PlatformIO / Arduino build output
+firmware/.pio/
+firmware/.vscode/
+*.bin
+*.elf
+*.hex
+
+# scratch
+*.tmp
+*.bak

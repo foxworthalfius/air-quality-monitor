@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Wiring — air-quality monitor</title>
+<style>
+  html,body{margin:0;background:#f7f6f1;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f2733}
+  .canvas{position:relative;width:1680px;height:1120px;background:#f7f6f1;overflow:hidden}
+  .photo{position:absolute;display:block;background:#fff;border:1px solid #dfe3e8;border-radius:10px;
+         box-shadow:0 3px 10px rgba(24,39,60,.07)}
+  .cap{position:absolute;font-size:15px;font-weight:700}
+  .cap small{display:block;font-weight:400;font-size:12.5px;color:#5c6673;margin-top:3px}
+  .tag{position:absolute;font-size:13px;font-weight:700}
+  .note{font-size:13px;fill:#4a5563}
+  .h{font-size:22px;font-weight:700}
+</style></head><body>
+<div class="canvas">
+
+  <div style="position:absolute;left:70px;top:44px" class="h">Air-quality monitor — wiring</div>
+  <div style="position:absolute;left:70px;top:76px;font-size:14px;color:#5c6673">
+    Official M5Stack product photos. Three 20&nbsp;cm Grove (HY2.0-4P) cables, no soldering — the 1-to-3 HUB is a passive splitter.
+  </div>
+
+  <!-- ============ photos ============ -->
+  <img class="photo" src="photos/sticks3.png" style="left:150px;top:235px;width:300px;height:256px;object-fit:contain">
+  <div class="cap" style="left:150px;top:228px;transform:translateY(-100%)">M5StickS3<small>48 × 24 × 15 mm · ESP32-S3</small></div>
+
+  <img class="photo" src="photos/hub.png" style="left:640px;top:300px;width:300px;height:280px;object-fit:contain">
+  <div class="cap" style="left:640px;top:293px;transform:translateY(-100%)">1-to-3 HUB<small>32 × 24 × 10.8 mm · 1 in / 3 out · passive</small></div>
+
+  <img class="photo" src="photos/envpro.png" style="left:1215px;top:145px;width:250px;height:254px;object-fit:contain">
+  <div class="cap" style="left:1215px;top:138px;transform:translateY(-100%)">ENV Pro<small>32 × 24 × 8 mm · BME688 · I²C 0x77</small></div>
+
+  <img class="photo" src="photos/co2l.png" style="left:1165px;top:555px;width:330px;height:260px;object-fit:contain">
+  <div class="cap" style="left:1165px;top:822px">CO2L<small>48 × 24 × 16 mm · SCD41 · I²C 0x62</small></div>
+
+  <!-- ============ cables ============ -->
+  <svg width="1680" height="1120" style="position:absolute;left:0;top:0;pointer-events:none">
+    <defs>
+      <marker id="arw" markerWidth="10" markerHeight="10" refX="1.5" refY="3.4" orient="auto">
+        <path d="M7,0 L0,3.4 L7,6.8 z" fill="#5c6673"/>
+      </marker>
+    </defs>
+
+    <!-- 1 · Stick -> HUB input -->
+    <path d="M273 419 C 330 492, 560 522, 751 506" fill="none" stroke="#20262e" stroke-width="9" stroke-linecap="round"/>
+    <path d="M273 419 C 330 492, 560 522, 751 506" fill="none" stroke="#3d4653" stroke-width="5" stroke-linecap="round"/>
+    <rect x="262" y="407" width="22" height="24" rx="4" fill="#20262e"/>
+    <rect x="742" y="494" width="24" height="24" rx="4" fill="#20262e"/>
+    <text class="tag" x="330" y="556" fill="#20262e">1 · Stick → HUB input</text>
+    <text class="note" x="330" y="574">20 cm Grove</text>
+
+    <!-- 2 · HUB -> ENV Pro -->
+    <path d="M865 417 C 1010 388, 1180 348, 1374 331" fill="none" stroke="#2f8f5b" stroke-width="9" stroke-linecap="round"/>
+    <path d="M865 417 C 1010 388, 1180 348, 1374 331" fill="none" stroke="#49b37b" stroke-width="5" stroke-linecap="round"/>
+    <rect x="854" y="405" width="24" height="22" rx="4" fill="#2f8f5b"/>
+    <rect x="1364" y="318" width="24" height="24" rx="4" fill="#2f8f5b"/>
+    <text class="tag" x="975" y="300" fill="#2c7d55">2 · HUB → ENV Pro</text>
+
+    <!-- 3 · HUB -> CO2L -->
+    <path d="M832 442 C 950 545, 1300 702, 1450 731" fill="none" stroke="#a2622c" stroke-width="9" stroke-linecap="round"/>
+    <path d="M832 442 C 950 545, 1300 702, 1450 731" fill="none" stroke="#c98449" stroke-width="5" stroke-linecap="round"/>
+    <rect x="821" y="430" width="24" height="22" rx="4" fill="#a2622c"/>
+    <rect x="1440" y="721" width="24" height="24" rx="4" fill="#a2622c"/>
+    <text class="tag" x="1010" y="640" fill="#8d5626">3 · HUB → CO2L</text>
+
+    <!-- spare output -->
+    <path d="M800 482 C 806 532, 812 562, 820 592" fill="none" stroke="#c6ccd4" stroke-width="8" stroke-linecap="round"/>
+    <rect x="789" y="471" width="22" height="20" rx="4" fill="#c6ccd4"/>
+    <text class="note" x="836" y="600">4th port spare</text>
+
+    <!-- power in -->
+    <path d="M108 466 L 236 428" stroke="#2f6fb5" stroke-width="4" marker-end="url(#arw)"/>
+    <text class="tag" x="26" y="452" fill="#2f6fb5">USB-C 5 V</text>
+    <text class="note" x="26" y="492">from Anker</text>
+  </svg>
+
+  <!-- ============ pinout ============ -->
+  <div style="position:absolute;left:70px;top:870px;width:700px">
+    <div style="background:#fff;border:1px solid #dfe3e8;border-radius:12px;padding:18px 20px">
+      <div style="font-size:14px;font-weight:700;margin-bottom:12px">Grove HY2.0-4P — all three cables identical</div>
+      <div style="display:flex;font:600 12.5px ui-monospace,monospace;border-radius:6px;overflow:hidden">
+        <div style="flex:1;background:#20262e;color:#fff;padding:9px 10px">Black — GND</div>
+        <div style="flex:1;background:#c0392b;color:#fff;padding:9px 10px">Red — 5 V</div>
+        <div style="flex:1;background:#d8b400;color:#3a2f00;padding:9px 10px">Yellow — SDA</div>
+        <div style="flex:1;background:#f1f1f1;padding:9px 10px">White — SCL</div>
+      </div>
+      <div style="font-size:12.5px;color:#4a5563;margin-top:12px;line-height:1.5">
+        StickS3 drives these as <b>SDA = GPIO 9</b>, <b>SCL = GPIO 10</b> (<code>M5.Ex_I2C</code>).
+        GPIO 47/48 are the board's <i>internal</i> bus (IMU, audio, LCD) — not the Grove port.
+      </div>
+      <div style="font-size:12.5px;color:#4a5563;margin-top:8px;line-height:1.5">
+        Both sensors share SDA/SCL and 5 V; different addresses (0x77 vs 0x62) are why a passive hub works.
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ EXT_5V ============ -->
+  <div style="position:absolute;left:800px;top:870px;width:810px">
+    <div style="background:#fff7e6;border:1px solid #e0b95a;border-radius:12px;padding:18px 20px">
+      <div style="font-size:14px;font-weight:700;color:#7a5a10;margin-bottom:10px">⚠ The StickS3's Grove 5 V rail is off by default</div>
+      <div style="font-size:12.5px;color:#4a5563;line-height:1.5">
+        M5Unified starts the interface in input mode, so without this line the sensors get no power and
+        nothing answers on the bus — it looks exactly like a miswire.
+      </div>
+      <div style="margin:10px 0;background:#1f2733;border-radius:6px;padding:9px 12px;display:inline-block">
+        <code style="color:#9ae6b4;font:600 13px ui-monospace,monospace">M5.Power.setExtOutput(true);</code>
+      </div>
+      <div style="font-size:12.5px;color:#4a5563;line-height:1.5">
+        USB-C stays the power input; this only enables the Grove rail. In output mode, feed power only via
+        USB or Hat2 5VIN. Load is tiny: ENV ≈5 mA, CO2L ≈20 mA average, against a 4.88 V / 0.38 A rating.
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ routing note ============ -->
+  <div style="position:absolute;left:470px;top:706px;width:640px">
+    <div style="background:#fff;border:1px solid #dfe3e8;border-radius:12px;padding:16px 20px">
+      <div style="font-size:14px;font-weight:700;margin-bottom:8px">Inside the enclosure</div>
+      <div style="font-size:12.5px;color:#4a5563;line-height:1.6">
+        Every M5 unit puts its Grove socket on a <b>short end</b>, so each cable turns 90° to cross the divider:<br>
+        · <b>Stick → HUB</b> exits the MCU pod's connector end (beside the USB-C) and enters the hub pod's left wall<br>
+        · <b>HUB → ENV Pro</b> passes the divider slot at y 54–68 mm<br>
+        · <b>HUB → CO2L</b> passes the slot at y 12–26 mm
+      </div>
+    </div>
+  </div>
+
+  <div style="position:absolute;left:70px;top:1078px;font-size:11.5px;color:#8a939f">
+    Photos: M5Stack official product images (hub mirrored so signal flow reads left→right). Cards are not to a common scale.
+  </div>
+
+</div>
+</body></html>

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;background:#eceae4;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+  #c{display:block}
+  .lbl{position:absolute;font-size:15px;font-weight:700;color:#1f2937;letter-spacing:.03em;
+       text-transform:uppercase;background:rgba(255,255,255,.86);padding:5px 10px;border-radius:4px}
+  .sub{position:absolute;font-size:12px;color:#4b5563;background:rgba(255,255,255,.74);padding:3px 8px;border-radius:4px}
+  #legend{position:absolute;right:14px;bottom:14px;background:rgba(255,255,255,.94);padding:10px 14px;
+          border-radius:6px;font-size:13px;color:#1f2937;line-height:1.65;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  .sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:7px;vertical-align:middle}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script></head><body>
+<canvas id="c"></canvas><div id="legend"></div>
+<script type="module">
+import * as THREE from 'three';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+
+const W = Math.max(innerWidth, 1200), H = Math.max(innerHeight, 900);
+const cv = document.getElementById('c');
+cv.width = W; cv.height = H; cv.style.width = W+'px'; cv.style.height = H+'px';
+const renderer = new THREE.WebGLRenderer({canvas: cv, antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(W, H, false); renderer.autoClear = false;
+
+const FILES = {hubBase:'01-hub-pod-base.stl', hubLid:'02-hub-pod-lid.stl',
+               mcuBase:'03-mcu-pod-base.stl', mcuLid:'04-mcu-pod-lid.stl'};
+const G = {};
+await Promise.all(Object.entries(FILES).map(([k,f]) => new Promise((res,rej) =>
+  new STLLoader().load('/'+f, g => {G[k]=g; res();}, undefined, rej))));
+
+const M = {
+  shell:()=>new THREE.MeshStandardMaterial({color:0xd7d1c4, roughness:.88, metalness:.02}),
+  ghost:()=>new THREE.MeshStandardMaterial({color:0xa8bccd, roughness:.55, transparent:true,
+          opacity:.16, side:THREE.DoubleSide, depthWrite:false}),
+  lid:  ()=>new THREE.MeshStandardMaterial({color:0x7f9dc2, roughness:.7, metalness:.05}),
+  lidMcu:()=>new THREE.MeshStandardMaterial({color:0x4e9aa8, roughness:.7, metalness:.05}),
+  edge: ()=>new THREE.LineBasicMaterial({color:0x2f3640, transparent:true, opacity:.32}),
+  stick:()=>new THREE.MeshStandardMaterial({color:0x2f6fb5, roughness:.5}),
+  env:  ()=>new THREE.MeshStandardMaterial({color:0x35a06a, roughness:.55}),
+  co2:  ()=>new THREE.MeshStandardMaterial({color:0xc99a2e, roughness:.55}),
+  hub:  ()=>new THREE.MeshStandardMaterial({color:0x7a5bb0, roughness:.55}),
+};
+
+function part(geom, mat, {edges=true, pos=[0,0,0], rotY=0}={}){
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(geom, mat));
+  if (edges) g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom, 32), M.edge()));
+  g.position.set(...pos); g.rotation.y = rotY;
+  return g;
+}
+function box(sx,sy,sz,cx,cy,cz,mat){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz), mat);
+  m.position.set(cx,cy,cz);
+  const g = new THREE.Group(); g.add(m);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), M.edge());
+  edges.position.set(cx,cy,cz);          // FIX: edges must follow the mesh
+  g.add(edges);
+  return g;
+}
+
+const DOCK_X = -32.4, LID_Z = 24;
+
+function electronics(mcuX){
+  const g = new THREE.Group();
+  g.add(box(24,32,12, 15,      60,   8, M.hub()));   // HUB 32x24x12
+  g.add(box(24,48,16, 47,      26,  10, M.co2()));   // CO2L 48x24x16
+  g.add(box(24,32, 8, 47,      69,   6, M.env()));   // ENV Pro 32x24x8
+  g.add(box(24,48,15, 14.5+mcuX,26.5,12.5, M.stick())); // StickS3
+  return g;
+}
+
+// which: 'all' | 'hub' | 'mcu' ; lids on/off/exploded ; ghost shells
+function assembly({which='all', lids='on', explode=0, ghost=false, elec=true}={}){
+  const root = new THREE.Group();
+  const shellMat = ghost ? M.ghost() : M.shell();
+  const mcuX = DOCK_X - (explode ? 34 : 0);
+  const lidZ = LID_Z + (explode ? 32 : 0);
+
+  const lidMat = ghost ? M.ghost() : M.lid();
+
+  if (which === 'all' || which === 'hub') {
+    root.add(part(G.hubBase, shellMat));
+    if (lids !== 'off') {
+      const hl = part(G.hubLid, lidMat, {rotY:Math.PI, pos:[64,0,lidZ]});
+      root.add(hl);
+    }
+  }
+  if (which === 'all' || which === 'mcu') {
+    root.add(part(G.mcuBase, shellMat, {pos:[mcuX,0,0]}));
+    if (lids !== 'off') {
+      const ml = part(G.mcuLid, ghost ? lidMat : M.lidMcu(), {rotY:Math.PI, pos:[mcuX+31.4,0,lidZ]});
+      root.add(ml);
+    }
+  }
+  if (elec) {
+    const e = electronics(mcuX);
+    if (which === 'hub') { e.children.splice(3,1); }  // drop the stick
+    if (which === 'mcu') { e.children.splice(0,3); }  // drop hub + sensors
+    root.add(e);
+  }
+  return root;
+}
+
+function lidsOnly(){
+  const g = new THREE.Group();
+  g.add(part(G.hubLid, M.lid(), {rotY:Math.PI, pos:[70,0,0]}));
+  g.add(part(G.mcuLid, M.lidMcu(), {rotY:Math.PI, pos:[0,0,0]}));
+  return g;
+}
+
+function sceneFor(obj){
+  const s = new THREE.Scene();
+  s.background = new THREE.Color(0xeceae4);
+  s.add(new THREE.AmbientLight(0xffffff, .62));
+  const k = new THREE.DirectionalLight(0xffffff, 2.0); k.position.set(90,-150,210); s.add(k);
+  const f = new THREE.DirectionalLight(0xffffff, .85); f.position.set(-140,110,90); s.add(f);
+  const r = new THREE.DirectionalLight(0xffffff, .55); r.position.set(30,60,-160); s.add(r);
+  s.add(obj); return s;
+}
+
+function cameraFor(obj, dir, up, pad=1.22){
+  const bb = new THREE.Box3().setFromObject(obj);
+  const c = new THREE.Vector3(); bb.getCenter(c);
+  const size = new THREE.Vector3(); bb.getSize(size);
+  const radius = size.length() * .5;
+  const fov = 34;
+  const cam = new THREE.PerspectiveCamera(fov, 1, .1, 8000);
+  const d = radius / Math.sin(fov*Math.PI/360) * pad;
+  cam.position.copy(c).addScaledVector(dir.clone().normalize(), d);
+  cam.up.copy(up); cam.lookAt(c);
+  return cam;
+}
+
+const V = (x,y,z)=>new THREE.Vector3(x,y,z);
+const SHEETS = {
+  A: [
+    {label:'Assembled',    sub:'both pods docked, lids on',
+     build:()=>assembly({lids:'on'}),                       dir:V(1,-1.05,.8),  up:V(0,0,1)},
+    {label:'Exploded',     sub:'lids lifted, MCU pod slid off the rail',
+     build:()=>assembly({lids:'on', explode:1}),            dir:V(1,-1.05,.85), up:V(0,0,1)},
+    {label:'Cutaway',      sub:'ghosted shells, electronics colour-coded',
+     build:()=>assembly({ghost:true}),                      dir:V(.95,-.95,.75),up:V(0,0,1)},
+    {label:'MCU pod',      sub:'StickS3 inside — BtnB window on the left wall',
+     build:()=>assembly({which:'mcu', lids:'off', ghost:true}),
+                                                            dir:V(1,-.85,.55),  up:V(0,0,1)},
+  ],
+  B: [
+    {label:'Plan',         sub:'top — bays, dividers, airflow slots',
+     build:()=>assembly({ghost:true}),                      dir:V(0,0,1),       up:V(0,1,0)},
+    {label:'Elevation',    sub:'docked side profile',
+     build:()=>assembly({lids:'on'}),                       dir:V(0,-1,0),      up:V(0,0,1)},
+    {label:'Sensor pod',   sub:'HUB + ENV Pro + CO2L between dividers',
+     build:()=>assembly({which:'hub', lids:'off', ghost:true}),
+                                                            dir:V(1,-.8,.6),    up:V(0,0,1)},
+    {label:'Lids',         sub:'rim side up — vent slots over the sensor bays',
+     build:()=>lidsOnly(),                                  dir:V(.7,-.7,1),    up:V(0,0,1)},
+  ],
+};
+
+const SHEET = (new URLSearchParams(location.search).get('sheet')||'A').toUpperCase();
+const panels = SHEETS[SHEET] || SHEETS.A;
+const cols=2, rows=2, pw=W/cols, ph=H/rows;
+window.__frames = [];
+
+panels.forEach((p,i) => {
+  try {
+    const obj = p.build();
+    const scene = sceneFor(obj);
+    const cam = cameraFor(obj, p.dir, p.up);
+    const x = (i%cols)*pw, y = H - Math.floor(i/cols)*ph - ph;
+    renderer.setViewport(x,y,pw,ph); renderer.setScissor(x,y,pw,ph); renderer.setScissorTest(true);
+    renderer.setClearColor(0xeceae4,1); renderer.clear();
+    cam.aspect = pw/ph; cam.updateProjectionMatrix();
+    renderer.render(scene, cam);
+
+    cam.updateMatrixWorld();
+    const bb = new THREE.Box3().setFromObject(obj), pts=[];
+    for (const xx of [bb.min.x,bb.max.x]) for (const yy of [bb.min.y,bb.max.y]) for (const zz of [bb.min.z,bb.max.z])
+      pts.push(new THREE.Vector3(xx,yy,zz).project(cam));
+    window.__frames.push({panel:p.label,
+      x:[+Math.min(...pts.map(q=>q.x)).toFixed(2), +Math.max(...pts.map(q=>q.x)).toFixed(2)],
+      y:[+Math.min(...pts.map(q=>q.y)).toFixed(2), +Math.max(...pts.map(q=>q.y)).toFixed(2)]});
+
+    const el = document.createElement('div'); el.className='lbl'; el.textContent = `${i+1}. ${p.label}`;
+    el.style.left=(x+14)+'px'; el.style.top=(H-y-ph+12)+'px'; document.body.appendChild(el);
+    const sb = document.createElement('div'); sb.className='sub'; sb.textContent = p.sub;
+    sb.style.left=(x+14)+'px'; sb.style.top=(H-y-ph+42)+'px'; document.body.appendChild(sb);
+  } catch(e) {
+    (window.__err = window.__err || []).push(p.label+': '+e.message);
+  }
+});
+
+document.getElementById('legend').innerHTML = `
+  <b>Electronics</b><br>
+  <span class="sw" style="background:#2f6fb5"></span>StickS3 48×24×15<br>
+  <span class="sw" style="background:#7a5bb0"></span>HUB 1-to-3 32×24×10.8<br>
+  <span class="sw" style="background:#35a06a"></span>ENV Pro 32×24×8<br>
+  <span class="sw" style="background:#c99a2e"></span>CO2L 48×24×16<br>
+  <span class="sw" style="background:#7f9dc2"></span>Lids<br>
+  <span class="sw" style="background:#d7d1c4"></span>Shells`;
+
+window.__ready = true;
+</script></body></html>

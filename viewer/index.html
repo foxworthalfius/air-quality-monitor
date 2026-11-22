@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Air-quality monitor — enclosure viewer</title>
+<style>
+  :root{--ink:#1f2733;--muted:#5c6673;--panel:rgba(255,255,255,.94);--line:#d7dbe0}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#eceae4;
+    font:14px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,sans-serif;color:var(--ink);
+    -webkit-tap-highlight-color:transparent}
+  #c{display:block;width:100%;height:100%;touch-action:none}
+  #ui{position:fixed;left:14px;top:14px;background:var(--panel);border-radius:10px;
+      padding:12px 14px;box-shadow:0 2px 14px rgba(20,30,50,.14);max-width:290px;
+      backdrop-filter:blur(6px)}
+  #ui h1{margin:0 0 2px;font-size:15px;letter-spacing:.01em}
+  #ui .sub{color:var(--muted);font-size:12px;margin-bottom:10px}
+  .row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+  button{font:inherit;font-size:12.5px;padding:6px 11px;border:1px solid var(--line);
+    background:#fff;border-radius:7px;cursor:pointer;color:var(--ink)}
+  button:hover{border-color:#9aa4b2}
+  button.on{background:#2b6cb0;border-color:#2b6cb0;color:#fff}
+  .sep{height:1px;background:var(--line);margin:10px 0}
+  #legend{position:fixed;right:14px;bottom:14px;background:var(--panel);border-radius:10px;
+    padding:11px 14px;font-size:12.5px;line-height:1.75;box-shadow:0 2px 14px rgba(20,30,50,.14)}
+  .sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:7px;vertical-align:middle}
+  #hint{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;background:rgba(31,39,51,.82);
+    color:#fff;padding:6px 14px;border-radius:20px;font-size:12px;transition:opacity .6s;pointer-events:none}
+  @media (max-width:640px){
+    #ui{left:8px;right:8px;top:8px;max-width:none}
+    #legend{display:none}
+  }
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/"}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="ui">
+  <h1>Air-quality monitor</h1>
+  <div class="sub">StickS3 · ENV Pro · CO2L · 1-to-3 HUB</div>
+
+  <div class="row">
+    <button id="b-explode">Exploded</button>
+    <button id="b-ghost">Ghost shells</button>
+  </div>
+  <div class="row">
+    <button id="b-elec" class="on">Electronics</button>
+    <button id="b-wire" class="on">Wiring</button>
+    <button id="b-lids" class="on">Lids</button>
+  </div>
+  <div class="sep"></div>
+  <div class="row">
+    <button data-view="iso">Iso</button>
+    <button data-view="front">Front</button>
+    <button data-view="top">Top</button>
+    <button data-view="side">Side</button>
+    <button data-view="mcu">MCU pod</button>
+  </div>
+  <div class="row">
+    <button id="b-spin">Auto-rotate</button>
+  </div>
+</div>
+
+<div id="legend">
+  <span class="sw" style="background:#2f6fb5"></span>StickS3 48×24×15<br>
+  <span class="sw" style="background:#7a5bb0"></span>HUB 1-to-3 32×24×10.8<br>
+  <span class="sw" style="background:#35a06a"></span>ENV Pro 32×24×8<br>
+  <span class="sw" style="background:#c99a2e"></span>CO2L 48×24×16<br>
+  <span class="sw" style="background:#4e9aa8"></span>MCU lid<br>
+  <span class="sw" style="background:#7f9dc2"></span>Hub lid
+</div>
+
+<div id="hint">drag to orbit · scroll to zoom · right-drag to pan</div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/OrbitControls.js';
+import {STLLoader} from 'three/addons/STLLoader.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0xeceae4, 1);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xeceae4);
+scene.add(new THREE.AmbientLight(0xffffff, .62));
+const k = new THREE.DirectionalLight(0xffffff, 2.0); k.position.set(90,-150,210); scene.add(k);
+const f = new THREE.DirectionalLight(0xffffff, .85); f.position.set(-140,110,90);  scene.add(f);
+const r = new THREE.DirectionalLight(0xffffff, .55); r.position.set(30,60,-160);   scene.add(r);
+
+const camera = new THREE.PerspectiveCamera(34, 1, .1, 8000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = .07;
+
+// Bump ASSET_V whenever the STLs are re-exported. Without it the browser serves the
+// previous geometry from cache and the model silently disagrees with the printed part.
+const ASSET_V = 9;
+const FILES = {hubBase:'01-hub-pod-base.stl?v='+ASSET_V, hubLid:'02-hub-pod-lid.stl?v='+ASSET_V,
+               mcuBase:'03-mcu-pod-base.stl?v='+ASSET_V, mcuLid:'04-mcu-pod-lid.stl?v='+ASSET_V};
+const G = {};
+const loader = new STLLoader();
+await Promise.all(Object.entries(FILES).map(([key,url]) => new Promise((res,rej) =>
+  loader.load('./'+url, g => {G[key]=g; res();}, undefined, rej))));
+
+const M = {
+  shell:  ()=>new THREE.MeshStandardMaterial({color:0xd7d1c4, roughness:.88, metalness:.02}),
+  ghost:  ()=>new THREE.MeshStandardMaterial({color:0xa8bccd, roughness:.55, transparent:true,
+            opacity:.18, side:THREE.DoubleSide, depthWrite:false}),
+  lid:    ()=>new THREE.MeshStandardMaterial({color:0x7f9dc2, roughness:.7, metalness:.05}),
+  lidMcu: ()=>new THREE.MeshStandardMaterial({color:0x4e9aa8, roughness:.7, metalness:.05}),
+  edge:   ()=>new THREE.LineBasicMaterial({color:0x2f3640, transparent:true, opacity:.32}),
+  stick:  ()=>new THREE.MeshStandardMaterial({color:0x2f6fb5, roughness:.5}),
+  env:    ()=>new THREE.MeshStandardMaterial({color:0x35a06a, roughness:.55}),
+  co2:    ()=>new THREE.MeshStandardMaterial({color:0xc99a2e, roughness:.55}),
+  hub:    ()=>new THREE.MeshStandardMaterial({color:0x7a5bb0, roughness:.55}),
+};
+
+const state = {exploded:false, ghost:false, elec:true, lids:true, spin:false, wiring:true};
+let root = null;
+
+function part(geom, mat, {pos=[0,0,0], rotY=0}={}){
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(geom, mat));
+  g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom, 32), M.edge()));
+  g.position.set(...pos); g.rotation.y = rotY;
+  return g;
+}
+function elBox(sx,sy,sz,cx,cy,cz,mat){
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz), mat); m.position.set(cx,cy,cz);
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), M.edge()); e.position.set(cx,cy,cz);
+  g.add(m); g.add(e);
+  return g;
+}
+
+const DOCK_X = -32.4, LID_Z = 24;
+
+// cable routes: follow the slots the enclosure actually has
+function cables(mcuX){
+  const g = new THREE.Group();
+  const mk = (pts, color, r=1.9) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)));
+    const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, r, 10, false),
+      new THREE.MeshStandardMaterial({color, roughness:.62, metalness:.05}));
+    g.add(m);
+  };
+  // endpoints are the modelled sockets, not placeholders
+  const STICK_GROVE = [mcuX+21.0, 51.4, 9.2];
+  const HUB_IN      = [2.0, 52.0, 7.4];                  // −X face, into the wall cutout
+  const HUB_OUT     = [[34.0,45.5,7.4], [34.0,52.0,7.4], [34.0,58.5,7.4]];
+  const ENV_SOCK    = [50.0, 52.0, 6.0];                 // faces −X
+  const CO2L_SOCK   = [50.0, 20.0, 10.0];                // v6: faces +X
+
+  // 1 · Stick Grove -> through the pod cutout -> hub input (straight cross-pod link)
+  mk([STICK_GROVE, [mcuX+24, 53.5, 10.5], [-2.0, 54.0, 10.5], [0.0, 52.5, 9.0], HUB_IN], 0x2f3640);
+  // 2 · HUB output -> straight across the middle zone -> ENV socket
+  mk([HUB_OUT[2], [40.0, 56.5, 7.0], [46.0, 53.5, 6.4], ENV_SOCK], 0x35a06a);
+  // 3 · HUB output -> down through the middle zone -> CO2L socket
+  mk([HUB_OUT[0], [39.0, 38.0, 9.0], [45.0, 28.0, 9.8], CO2L_SOCK], 0xb87333);
+  // 4 · spare output, tucked into the middle zone
+  mk([HUB_OUT[1], [40.0, 52.0, 7.2], [44.0, 44.0, 7.0]], 0xc6ccd4);
+  return g;
+}
+
+// ---- detail materials for the modelled units ----
+const U = {
+  sock:  ()=>new THREE.MeshStandardMaterial({color:0x8c322b, roughness:.72}),
+  sockD: ()=>new THREE.MeshStandardMaterial({color:0x24272d, roughness:.85}),
+  screen:()=>new THREE.MeshStandardMaterial({color:0x0e1822, roughness:.3, metalness:.15}),
+  detail:()=>new THREE.MeshStandardMaterial({color:0x1c2129, roughness:.85}),
+  metal: ()=>new THREE.MeshStandardMaterial({color:0xa9b0b8, roughness:.4, metalness:.6}),
+};
+function bx(sx,sy,sz,cx,cy,cz,mat){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz), mat);
+  m.position.set(cx,cy,cz);
+  return m;
+}
+
+// Actual units, modelled from M5Stack's dimension drawings.
+// Local convention: length along Y, width along X, thickness along Z.
+// Sockets are modelled as recesses on the short end each unit really has them.
+function units(mcuX){
+  const g = new THREE.Group();
+  const add = (...a) => g.add(bx(...a));
+
+  // ===== StickS3  48 × 24 × 15 — connectors at +Y (rotated 180° in the pod) =====
+  const S = mcuX;
+  add(24,48,15, S+14.6, 26.6, 12.5, M.stick());          // body
+  add(17,27,0.6, S+14.6, 25.0, 20.35, U.screen());        // OLED
+  add(9, 3.0,3.4, S+11.1, 51.4, 9.6,  U.sockD());         // USB-C
+  add(10,3.0,4.0, S+21.0, 51.4, 9.2,  U.sockD());         // Grove
+  add(20,2.2,2.0, S+14.6, 1.8,  9.6,  U.detail());        // Hat2 bus
+  add(1.8,9,4.0,  S+1.85, 9.0,  10.0, U.detail());        // BtnB (left wall)
+  add(11,5,1.0,   S+14.6, 6.0,  20.2, U.detail());        // BtnA
+
+  // ===== 1-to-3 HUB — 32 along X at y 40..64 =====
+  add(32,24,10.8, 18, 52, 7.4, M.hub());                  // body  x 2..34
+  for (const cy of [45.5, 52.0, 58.5])
+    add(2.4,6.5,5.5, 34.0, cy, 7.4, U.sock());            // 3 outputs on the +X face
+  add(2.4,6.5,5.5, 2.0, 52.0, 7.4, U.sock());             // input on the −X face
+  for (const cx of [12, 22])
+    add(2.4,2.4,1.0, cx, 52, 12.8, U.detail());           // LEGO holes
+
+  // ===== ENV Pro  32 × 24 × 8 — x 50..82, y 40..64, socket faces −X =====
+  add(32,24,8, 66, 52, 6, M.env());
+  add(1.4,10,5, 50.0, 52, 6, U.sock());                   // Grove socket on the −X face
+  for (let i=0;i<5;i++) for (let j=0;j<3;j++)
+    add(2.6,2.6,0.5, 54+i*5.5, 44+j*7, 10.2, U.detail());// vent grid
+
+  // ===== CO2L  48 × 24 × 16 — v6: rotated 180°, moved left to x 2..50 =====
+  //       socket now on the +X face (x=50), base flush with the hub's at x=2
+  add(48,24,16, 26, 20, 10, M.co2());
+  add(1.4,16,5, 50.0, 20, 10, U.sock());                  // Grove socket on the +X face
+  for (let i=0;i<7;i++) for (let j=0;j<3;j++)
+    add(2.6,2.6,0.5, 6+i*5.5, 12+j*7, 18.2, U.detail()); // vent grid
+
+  // faint outlines so each body reads as a solid part
+  g.children.forEach(m => {
+    if (m.geometry.parameters && m.geometry.parameters.width > 20){
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), M.edge());
+      e.position.copy(m.position); g.add(e);
+    }
+  });
+  return g;
+}
+
+function build(){
+  const g = new THREE.Group();
+  const shellMat = state.ghost ? M.ghost() : M.shell();
+  const mcuX = DOCK_X - (state.exploded ? 34 : 0);
+  const lidZ = LID_Z + (state.exploded ? 32 : 0);
+
+  g.add(part(G.hubBase, shellMat));
+  g.add(part(G.mcuBase, shellMat, {pos:[mcuX,0,0]}));
+
+  if (state.lids){
+    const lm = state.ghost ? M.ghost() : M.lid();
+    const mm = state.ghost ? M.ghost() : M.lidMcu();
+    // Measure each lid's width from its mesh instead of hardcoding it. The pod went
+    // 64 -> 84 mm in v6 and the literal 64 left the hub lid 20 mm too far left, so it
+    // hung over the docked MCU pod and left the right edge of the pod uncovered.
+    const spanX = geom => {
+      geom.computeBoundingBox();
+      const bb = geom.boundingBox;
+      return bb.max.x - Math.min(0, bb.min.x);
+    };
+    g.add(part(G.hubLid, lm, {rotY:Math.PI, pos:[spanX(G.hubLid), 0, lidZ]}));
+    g.add(part(G.mcuLid, mm, {rotY:Math.PI, pos:[mcuX + spanX(G.mcuLid), 0, lidZ]}));
+  }
+  if (state.elec) {
+    // units stay solid: cables are drawn after them, so they render on top
+    g.add(units(mcuX));
+  }
+  if (state.wiring) g.add(cables(mcuX));
+  return g;
+}
+
+function dispose(obj){
+  obj.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose());
+  });
+}
+
+function rebuild(keepCamera=true){
+  if (root){ scene.remove(root); dispose(root); }
+  root = build();
+  scene.add(root);
+  if (!keepCamera) fitView();
+}
+
+function fitBox(box, dir, up, panPx=0){
+  const c = new THREE.Vector3(); box.getCenter(c);
+  const size = new THREE.Vector3(); box.getSize(size);
+  // frame the largest dimension, not the diagonal, so the model fills the view
+  const radius = Math.max(size.x, size.y, size.z) * .5;
+  const fov = 34;
+  const d = radius / Math.sin(fov*Math.PI/360) * 1.26;
+  camera.up.copy(up);
+  camera.position.copy(c).addScaledVector(dir.clone().normalize(), d);
+  controls.target.copy(c);
+  camera.lookAt(c);
+  camera.updateMatrixWorld();
+  if (panPx){
+    // shift camera+target sideways so the model sits clear of the fixed UI panel
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    const worldPerPx = (2 * d * Math.tan(fov*Math.PI/360)) / innerHeight;
+    const shift = right.multiplyScalar(-panPx * worldPerPx);
+    camera.position.add(shift);
+    controls.target.add(shift);
+  }
+  controls.update();
+}
+
+const VIEWS = {
+  iso:  {dir:new THREE.Vector3(1,-1.05,.8),  up:new THREE.Vector3(0,0,1)},
+  front:{dir:new THREE.Vector3(0,-1,0),      up:new THREE.Vector3(0,0,1)},
+  top:  {dir:new THREE.Vector3(0,0,1),       up:new THREE.Vector3(0,1,0)},
+  side: {dir:new THREE.Vector3(1,0,0),       up:new THREE.Vector3(0,0,1)},
+  mcu:  {dir:new THREE.Vector3(1,-.85,.55),  up:new THREE.Vector3(0,0,1)},
+};
+function fitView(name='iso'){
+  if (!root) return;
+  const bb = new THREE.Box3().setFromObject(root);
+  if (name === 'mcu'){
+    // frame only the MCU pod
+    const mcuX = DOCK_X - (state.exploded ? 34 : 0);
+    const box = new THREE.Box3(new THREE.Vector3(mcuX, 0, 0), new THREE.Vector3(mcuX+31.4, 53.6, LID_Z+3));
+    const d = VIEWS.mcu.dir.clone().normalize();
+    const c = new THREE.Vector3(); box.getCenter(c);
+    camera.up.set(0,0,1);
+    camera.position.copy(c).addScaledVector(d, 150);
+    controls.target.copy(c); camera.lookAt(c); controls.update();
+    return;
+  }
+  fitBox(bb, VIEWS[name].dir, VIEWS[name].up, innerWidth > 760 ? 120 : 0);
+}
+
+function resize(){
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w/h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+// ---- UI wiring
+const btn = id => document.getElementById(id);
+function toggle(id, key, onChange){
+  const b = btn(id);
+  b.onclick = () => {
+    state[key] = !state[key];
+    b.classList.toggle('on', state[key]);
+    rebuild(true);
+    if (onChange) onChange();
+  };
+}
+toggle('b-explode','exploded');
+toggle('b-ghost','ghost');
+toggle('b-elec','elec');
+toggle('b-wire','wiring');
+toggle('b-lids','lids');
+toggle('b-spin','spin');
+
+document.querySelectorAll('[data-view]').forEach(b => {
+  b.onclick = () => fitView(b.dataset.view);
+});
+
+let spin = 0;
+function animate(){
+  requestAnimationFrame(animate);
+  if (state.spin){
+    const t = controls.target;
+    const off = camera.position.clone().sub(t);
+    const a = 0.0045;
+    const x = off.x*Math.cos(a) - off.y*Math.sin(a);
+    const y = off.x*Math.sin(a) + off.y*Math.cos(a);
+    camera.position.set(t.x + x, t.y + y, camera.position.z);
+    camera.lookAt(t);
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+window.__ready = true;
+setTimeout(()=>{ const h=document.getElementById('hint'); if(h) h.style.opacity=0; }, 6000);
+
+resize();
+rebuild(false);
+animate();
+</script>
+</body>
+</html>
